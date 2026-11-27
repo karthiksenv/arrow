@@ -1,0 +1,48 @@
+name: Verify GH-55769 on macOS arm64
+on:
+  push:
+    branches: [codex/55769-macos-validation]
+permissions:
+  contents: read
+jobs:
+  released:
+    runs-on: macos-15
+    strategy:
+      matrix:
+        version: ["25.0.1", "26.0.1"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --only-binary=:all: pyarrow==${{ matrix.version }}
+      - run: python .github/validation-55769.py ${{ matrix.version }}
+  patched:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: "3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Configure C++ tests and minimal PyArrow dependencies
+        run: |
+          cmake -S cpp -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/arrow" -DARROW_BUILD_STATIC=OFF \
+            -DARROW_BUILD_TESTS=ON -DARROW_TEST_LINKAGE=shared -DARROW_COMPUTE=ON \
+            -DARROW_CSV=ON -DARROW_JSON=ON -DARROW_FILESYSTEM=ON \
+            -DARROW_MIMALLOC=OFF -DARROW_DEPENDENCY_SOURCE=BUNDLED
+      - name: Build and run the C++ vector tests
+        run: |
+          cmake --build build --target arrow-compute-vector-test
+          build/release/arrow-compute-vector-test
+      - name: Build PyArrow from the patched source
+        run: |
+          cmake -S cpp -B build -DARROW_BUILD_TESTS=OFF -DARROW_TESTING=OFF
+          cmake --build build --target install
+          CMAKE_PREFIX_PATH="$RUNNER_TEMP/arrow" python -m pip install ./python
+      - name: Run the reported examples and check edge cases
+        run: |
+          DYLD_LIBRARY_PATH="$RUNNER_TEMP/arrow/lib" python .github/validation-55769.py fixed
