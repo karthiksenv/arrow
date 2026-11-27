@@ -15,7 +15,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --only-binary=:all: pyarrow==${{ matrix.version }}
+      - run: |
+          python -m pip install --only-binary=:all: pyarrow==${{ matrix.version }}
       - run: python .github/validation-55769.py ${{ matrix.version }}
   patched:
     runs-on: macos-15
